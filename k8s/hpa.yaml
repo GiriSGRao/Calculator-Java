@@ -1,0 +1,19 @@
+calc: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: hello-app-hpa
+  namespace: production
+spec:
+  scaleTargetRef:
+    calc: apps/v1
+    kind: Deployment
+    name: hello-app
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 50

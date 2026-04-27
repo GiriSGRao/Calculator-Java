@@ -1,0 +1,85 @@
+pipeline {
+    agent any
+
+    tools {
+        jdk 'jdk17'
+        maven 'maven3'
+    }
+
+    environment {
+        AWS_REGION = "ap-south-2"
+        AWS_ACCOUNT_ID = "<AWS_ACCOUNT_ID>"
+        ECR_REPO = "${AWS_ACCOUNT_ID}.dkr.ecr.ap-south-2.amazonaws.com/prod-calc-app"
+        IMAGE_TAG = "${BUILD_NUMBER}"
+    }
+
+    stages {
+
+        stage('Checkout Code') {
+            steps {
+                git branch: 'main',
+                    url: 'https://github.com/GiriSGRao/Calculator-Java.git',
+					credentialsId: 'github-creds'
+            }
+        }
+
+        stage('Build Java App') {
+            steps {
+                sh 'mvn clean package -DskipTests'
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                sh '''
+                docker build -t prod-calc-app:${IMAGE_TAG} .
+                docker tag prod-calc-app:${IMAGE_TAG} ${ECR_REPO}:${IMAGE_TAG}
+                '''
+            }
+        }
+
+        stage('Login to ECR') {
+            steps {
+                sh '''
+                aws ecr get-login-password --region ${AWS_REGION} \
+                | docker login --username AWS --password-stdin ${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com
+                '''
+            }
+        }
+
+        stage('Push Docker Image') {
+            steps {
+                sh '''
+                docker push ${ECR_REPO}:${IMAGE_TAG}
+                '''
+            }
+        }
+
+        stage('Deploy to EKS') {
+            steps {
+                sh '''
+                aws eks update-kubeconfig --region ${AWS_REGION} --name prod-eks
+                kubectl set image deployment/calc-app \
+                  calc-app=${ECR_REPO}:${IMAGE_TAG} \
+                  -n production
+                '''
+            }
+        }
+		stage('Verify app') {
+			steps {
+				sh '''
+				kubectl rollout status deployment/calc-app -n production
+				'''
+			}
+		}
+    }
+
+    post {
+        success {
+            echo "Deployment Successful!"
+        }
+        failure {
+            echo "Deployment Failed!"
+        }
+    }
+}
